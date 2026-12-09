@@ -1,0 +1,8 @@
+# Local-only data: never upload (contains the local encryption key and stored tokens)
+agentbridge/data/
+**/__pycache__/
+.claude/
+# Local settings (Supabase keys, encryption key): set these in the Vercel project instead
+.env
+.env.*
+!.env.example

@@ -1,0 +1,12 @@
+# Local-only data: never upload (contains the local encryption key, accounts and stored tokens)
+agentbridge/data/
+# Local settings (Supabase keys, encryption key): keep private
+.env
+.env.*
+!.env.example
+# Editor, tool and build leftovers
+.claude/
+.vercel/
+__pycache__/
+*.pyc
+*.bak*

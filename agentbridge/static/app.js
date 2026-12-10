@@ -1384,7 +1384,7 @@ $("#view-webhooks").addEventListener("click", async (e) => {
 // ================= Settings =================
 async function renderSettings(el) {
   const admin = isAdmin();
-  const [s, { items: members }, db, ts, { items: invites }, mail] = await Promise.all([api("settings"), authApi("members"), authApi("database").catch(() => null),
+  const [s, { items: members }, ts, { items: invites }, mail] = await Promise.all([api("settings"), authApi("members"),
     authApi("two-step").catch(() => null), admin ? authApi("invites").catch(() => ({ items: [] })) : { items: [] }, admin ? authApi("email").catch(() => null) : null]);
   const me = state.user;
   const yes = (b, t, f) => (b ? `<span class="pill ok">${t}</span>` : `<span class="pill warn">${f}</span>`);
@@ -1401,7 +1401,6 @@ async function renderSettings(el) {
     ${emailCard(mail)}
     ${appearanceCard()}
     ${agentCard(s)}
-    ${databaseCard(db)}
     <div class="card card-pad"><h2>System</h2>
       <dl class="kv" style="margin-top:12px">
         <dt>Version</dt><dd>${esc(s.version)}</dd>
@@ -1946,44 +1945,6 @@ function agentCard(s) {
         ${s.agent_models && !s.agent_models[s.agent_model] ? `<option selected value="${esc(s.agent_model)}">${esc(s.agent_model)}</option>` : ""}</select></div></div>
   </div>`;
 }
-// ================= Database (where the workspace is saved) =================
-function databaseCard(db) {
-  if (!db) return "";
-  const c = db.counts, n = (v, one, many) => `<div><b>${v}</b><span>${v === 1 ? one : many}</span></div>`;
-  const counts = `<div class="db-counts">${n(c.accounts, "team account", "team accounts")}${n(c.end_users, "end user", "end users")}${n(c.connected_apps, "connected app", "connected apps")}${n(c.api_keys, "API key", "API keys")}${n(c.logs, "log", "logs")}</div>`;
-  let body;
-  if (db.storage === "supabase") body = `<span class="pill ok">Supabase</span><p style="margin:8px 0 0">Everything is saved in your Supabase project${db.url ? ` <span class="mono">${esc(db.url.replace("https://", ""))}</span>` : ""}.</p>${counts}
-      ${db.tables_url ? `<a class="btn" href="${esc(db.tables_url)}" target="_blank" rel="noopener">Open the tables in Supabase ↗</a>` : ""}
-      <p class="hint">Manage people on this page, end users under End users, and connected apps under Connected accounts. Every change is saved to Supabase straight away.</p>`;
-  else if (db.storage === "redis") body = `<span class="pill ok">Upstash Redis</span><p style="margin:8px 0 0">Everything is saved in your Redis database.</p>${counts}`;
-  else {
-    const ref = (/^https:\/\/([a-z0-9]+)\.supabase\.co/.exec(db.suggested_url || "") || [])[1];
-    const keysUrl = ref ? `https://supabase.com/dashboard/project/${ref}/settings/api-keys` : "https://supabase.com/dashboard";
-    body = `<span class="pill plain">This computer</span><p style="margin:8px 0 0">Everything is saved in a file on this computer.</p>${counts}` + (db.can_connect
-      ? `<form class="db-form" data-db-connect>
-          <label class="field" for="dbUrl">Supabase project URL</label>
-          <input id="dbUrl" name="url" type="url" autocomplete="off" spellcheck="false" placeholder="https://abcd1234.supabase.co" value="${esc(db.suggested_url || "")}" required>
-          <label class="field" for="dbKey">Secret key</label>
-          <input id="dbKey" name="key" type="password" autocomplete="off" spellcheck="false" placeholder="sb_secret_…" required>
-          <p class="hint">Copy it from <a href="${keysUrl}" target="_blank" rel="noopener">your project's API keys page ↗</a> (the secret key, not the publishable one). It is saved only in the .env file on this computer.</p>
-          <div><button class="btn primary">Move my data to Supabase</button></div>
-        </form>`
-      : `<p class="hint">${db.hosted ? "To use Supabase on a hosted server, set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in the host's settings." : "Only the workspace owner can move the data to Supabase."}</p>`);
-  }
-  return `<div class="card"><div class="settings-row"><div><h3>Database</h3><p>Where your team accounts, end users, connected apps, API keys and logs are saved.</p></div><div>${body}</div></div></div>`;
-}
-async function connectDatabase(form) {
-  const btn = form.querySelector("button"), label = btn.textContent;
-  btn.disabled = true; btn.textContent = "Connecting and copying…";
-  try {
-    const r = await authApi("database", { method: "POST", body: { url: form.elements.url.value.trim(), key: form.elements.key.value.trim() } });
-    const c = r.copied;
-    toast(c ? `Now saved in Supabase. Copied ${c.accounts} account(s), ${c.api_keys} API key(s), ${c.connected_apps} connected app(s) and ${c.logs} log(s).` : "Now saved in Supabase.");
-    state.sys = null;
-    show(state.view); refreshNotifs();
-  } catch (e) { fail(e); btn.disabled = false; btn.textContent = label; }
-}
-document.addEventListener("submit", (e) => { const f = e.target.closest("[data-db-connect]"); if (f) { e.preventDefault(); connectDatabase(f); } });
 
 async function saveAgentKey(form) {
   const btn = form.querySelector("button"), label = btn.textContent, key = form.elements.key.value.trim();

@@ -486,11 +486,6 @@ dialog.palette { width: min(640px, 94vw); padding: 0; margin-top: 11vh; }
 .settings-row p { margin: 0; color: var(--muted); font-size: 13px; }
 .settings-row > .seg, .settings-row > .swatches { justify-self: start; align-self: center; }
 .inline-form { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-.db-counts { display: flex; gap: 22px; flex-wrap: wrap; margin: 12px 0 14px; }
-.db-counts b { display: block; font-size: 18px; font-weight: 550; line-height: 1.2; }
-.db-counts span { color: var(--muted); font-size: 12px; }
-.db-form { display: grid; gap: 0; max-width: 460px; margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--line-2); }
-.db-form .hint { margin: 8px 0 12px; }
 .inline-form input, .inline-form select { max-width: 340px; }
 .kv { display: grid; grid-template-columns: 160px 1fr; gap: 8px 16px; font-size: 13.5px; margin: 0; }
 .kv dt { color: var(--muted); } .kv dd { margin: 0; }
@@ -698,7 +693,6 @@ dialog { border-radius: 22px; }
 dialog h3 { font-weight: 700; letter-spacing: -.02em; font-size: 19px; }
 #toast { border-radius: 18px; font-weight: 600; }
 .chat-empty h2 { font-weight: 700; }
-.db-counts b { font-weight: 700; letter-spacing: -.02em; }
 .swatch { border-radius: 50%; }
 
 /* layout safety */

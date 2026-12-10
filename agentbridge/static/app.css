@@ -1186,3 +1186,37 @@ td.nowrap, .nowrap { white-space: nowrap; }
 .tour-row { display: flex; align-items: center; gap: 8px; }
 .tour-row .spacer { flex: 1; }
 @media (prefers-reduced-motion: reduce) { .tour-hole { transition: none; } }
+
+/* ============ light sidebar in light mode (v8.4) ============
+   In light mode the sidebar follows the page: a white panel, dark text, and light teal for the row under
+   the pointer and the current page. Dark mode keeps the near-black sidebar above. Colour only. */
+:root:not([data-theme="dark"]) .sidebar {
+  --side-bg: var(--panel); --side-row: color-mix(in srgb, var(--accent) 7%, var(--panel)); --side-row-on: color-mix(in srgb, var(--accent) 13%, var(--panel));
+  --glass-fill: var(--side-row); --glass-fill-near: var(--side-row); --glass-line: var(--line); --glass-line-near: var(--line);
+  --glass-shadow: none; --glass-shadow-near: none;
+  background: var(--side-bg); color: var(--ink);
+}
+:root:not([data-theme="dark"]) .animated-top-dock-component.atd-glass.side-dock,
+:root:not([data-theme="dark"]) .side-dock[data-dock-field="off"] { background: var(--side-bg); color: var(--ink); box-shadow: inset -1px 0 0 var(--line); }
+:root:not([data-theme="dark"]) .side-dock .atd-glass__field { display: none; }   /* the animated dark background */
+:root:not([data-theme="dark"]) .side-dock .atd-glass__brand { color: var(--ink); }
+:root:not([data-theme="dark"]) .side-dock .atd-glass__mark rect { fill: var(--ink); }
+:root:not([data-theme="dark"]) .side-dock .atd-glass__mark path { stroke: var(--panel); }
+:root:not([data-theme="dark"]) .side-dock .atd-glass__hairline { background: var(--line-2); }
+:root:not([data-theme="dark"]) .side-dock .atd-glass__item { color: var(--ink-2); }
+:root:not([data-theme="dark"]) .side-dock .atd-glass__item[data-dock-near="true"],
+:root:not([data-theme="dark"]) .side-dock .atd-glass__item:focus-visible { color: var(--ink); background: var(--side-row); }
+:root:not([data-theme="dark"]) .side-dock .atd-glass__item[aria-current="page"] { color: var(--accent-ink); background: var(--side-row-on); font-weight: 600; }
+:root:not([data-theme="dark"]) .side-dock .nav-group { color: var(--faint); }
+:root:not([data-theme="dark"]) .side-dock .count { background: var(--hover); color: var(--ink-2); }
+:root:not([data-theme="dark"]) .side-dock [aria-current="page"] .count:not(.bad):not(.new) { background: color-mix(in srgb, var(--accent) 18%, var(--panel)); color: var(--accent-ink); }
+:root:not([data-theme="dark"]) .side-dock .side-toggle { color: var(--muted); }
+:root:not([data-theme="dark"]) .sidebar .icon-btn:hover, :root:not([data-theme="dark"]) .sidebar .icon-btn:focus-visible { background: var(--side-row); color: var(--ink); box-shadow: none; }
+:root:not([data-theme="dark"]) .side-dock .side-search { background: var(--field); border-color: var(--line); color: var(--faint); }
+:root:not([data-theme="dark"]) .side-dock .side-search:hover { background: var(--side-row); border-color: var(--accent-line); color: var(--muted); }
+:root:not([data-theme="dark"]) .side-dock .side-search .kbd { border-color: var(--line); color: var(--faint); }
+:root:not([data-theme="dark"]) .side-dock .me-card { color: var(--ink); }
+:root:not([data-theme="dark"]) .side-dock .me-card:hover, :root:not([data-theme="dark"]) .side-dock .me-card[aria-expanded="true"] { background: var(--side-row); }
+:root:not([data-theme="dark"]) .side-dock .me-card .me-text small { color: var(--muted); }
+:root:not([data-theme="dark"]) .side-dock .me-card .chev { color: var(--faint); }
+:root:not([data-theme="dark"]) .app.collapsed .side-dock .nav-sep { background: var(--line); }

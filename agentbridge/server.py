@@ -237,13 +237,16 @@ class Handler(BaseHTTPRequestHandler):
                 return self._connect_page(method, m.group(1), bool(m.group(2)))
             if path == "/oauth/callback":
                 return self._oauth_callback(query)
+            m = re.fullmatch(r"/portal/([\w-]+)(/disconnect)?", path)
+            if m:
+                return self._portal(method, m.group(1), bool(m.group(2)), query)
             if method == "GET":
                 return self._static(path)
             return self._error(404, "Not found")
         except WebhookError as e:
             return self._error(400, str(e))
         except EngineError as e:
-            if path.startswith(("/connect", "/oauth")):
+            if path.startswith(("/connect", "/oauth", "/portal")):
                 return self._page(e.status, "Something went wrong", f"<p>{html.escape(str(e))}</p>")
             return self._error(e.status, str(e))
 
@@ -687,7 +690,7 @@ class Handler(BaseHTTPRequestHandler):
                                  source=b.get("source", "api"))
             return self._json(200, res)
 
-        if route.startswith(("connected_accounts", "logs", "api_keys", "users", "settings", "webhooks")):
+        if route.startswith(("connected_accounts", "logs", "api_keys", "users", "settings", "webhooks", "portal_links")):
             self._require_full()
 
         if route == "users" and method == "GET":
@@ -800,6 +803,25 @@ class Handler(BaseHTTPRequestHandler):
                 tk = TOOLKITS.get(conn["toolkit"]) if conn else None
                 self._audit("app.disconnected", f"{tk.name if tk else conn['toolkit']} for {conn['user_id']}" if conn else m.group(1))
             return self._json(200 if ok else 404, {"deleted": ok})
+
+        if route == "portal_links" and method == "POST":
+            b = self._body()
+            uid = str(b.get("user_id") or "").strip()
+            if not uid:
+                raise EngineError("user_id is required")
+            days = int(b.get("days") or 30)
+            if not 1 <= days <= 365:
+                raise EngineError("days must be between 1 and 365")
+            token, exp = store.create_portal(uid, days, self._who())
+            self._audit("portal_link.created", uid, f"Works for {days} day{'s' if days != 1 else ''}")
+            return self._json(201, {"url": f"{PUBLIC_URL}/portal/{token}", "user_id": uid, "expires_at": exp})
+        m = re.fullmatch(r"portal_links/([^/]+)", route)
+        if m and method == "DELETE":
+            uid = urllib.parse.unquote(m.group(1))
+            gone = store.revoke_portals(uid)
+            if gone:
+                self._audit("portal_link.revoked", uid)
+            return self._json(200, {"revoked": gone})
 
         if route == "connect_links" and method == "POST":
             b = self._body()
@@ -914,12 +936,12 @@ class Handler(BaseHTTPRequestHandler):
         return {"jsonrpc": "2.0", "id": rid, "error": {"code": -32601, "message": f"Method not found: {meth}"}}
 
     # ---------- hosted connect page ----------
-    def _page(self, status, title, body):
+    def _page(self, status, title, body, headers=None):
         doc = f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>{html.escape(title)} · AgentBridge</title>
 <link rel="stylesheet" href="/static/connect.css"></head><body><main class="card">
 <div class="brand"><span class="logo">⌁</span> AgentBridge</div><h1>{html.escape(title)}</h1>{body}</main></body></html>"""
-        self._send(status, doc, "text/html")
+        self._send(status, doc, "text/html", headers)
 
     def _connect_page(self, method, link_id, oauth):
         link = store.db["oauth_states"].get(link_id)
@@ -959,6 +981,66 @@ class Handler(BaseHTTPRequestHandler):
         self._page(200, f"Connect {tk.name}", f"""
 <p>Connect your <b>{html.escape(tk.name)}</b> account for user <code>{user}</code>.</p>{error}
 <form method="post">{fields}<button class="btn" style="background:{tk.color}">Connect</button></form>""")
+
+    # ---------- client portal: one end user's own page ----------
+    PORTAL_HEADERS = {"Referrer-Policy": "no-referrer", "X-Robots-Tag": "noindex, nofollow", "Cache-Control": "no-store"}
+
+    @staticmethod
+    def _ago(ts):
+        d = max(0, int(time.time() - ts))
+        for size, unit in ((86400, "day"), (3600, "hour"), (60, "minute")):
+            if d >= size:
+                n = d // size
+                return f"{n} {unit}{'s' if n != 1 else ''} ago"
+        return "just now"
+
+    def _portal(self, method, token, disconnect, query):
+        uid = store.portal_user(token)
+        if not uid:
+            return self._page(410, "This link no longer works",
+                              "<p>It has expired or was replaced by a newer one. Ask the company that sent it for a new link.</p>",
+                              self.PORTAL_HEADERS)
+        if disconnect:
+            if method != "POST":
+                return self._redirect(f"/portal/{token}")
+            cid = str(self._body().get("id") or "")
+            conn = next((c for c in store.list_connections(uid) if c["id"] == cid), None)
+            if conn:  # only this client's own apps
+                store.delete_connection(cid)
+                tk = TOOLKITS.get(conn["toolkit"])
+                name = tk.name if tk else conn["toolkit"]
+                self._audit("app.disconnected", f"{name} for {uid}", "By the client, from their portal",
+                            actor=f"Client {uid}")
+                return self._send(303, b"", "text/plain", {"Location": f"/portal/{token}?done=" + urllib.parse.quote(name),
+                                                           **self.PORTAL_HEADERS})
+            return self._send(303, b"", "text/plain", {"Location": f"/portal/{token}", **self.PORTAL_HEADERS})
+        if method != "GET":
+            return self._error(405, "Method not allowed")
+        last = {}
+        for log in store.list_logs(500):
+            if log.get("user_id") == uid:
+                app = (log.get("tool") or "").split("_")[0].lower()
+                last.setdefault(app, log.get("ts", 0))
+        done = (query.get("done") or [""])[0]
+        flash = f'<p class="ok">✓ {html.escape(done)} was disconnected. AgentBridge deleted its saved sign-in.</p>' if done else ""
+        rows = []
+        for c in sorted(store.list_connections(uid), key=lambda c: c.get("created_at", 0), reverse=True):
+            tk = TOOLKITS.get(c["toolkit"])
+            name = tk.name if tk else c["toolkit"]
+            used = last.get(c["toolkit"])
+            meta = f"Connected {self._ago(c.get('created_at', 0))}" + (f" · Last used {self._ago(used)}" if used else " · Not used yet")
+            ask = html.escape(json.dumps(f"Disconnect {name}? Apps and AI agents can no longer use your {name} account."))
+            rows.append(f"""<li><span class="app-mark" style="background:{html.escape(tk.color if tk else '#555')}">{html.escape(name[:1])}</span>
+<div class="app-text"><b>{html.escape(name)}</b><span class="muted small">{meta}</span></div>
+<form method="post" action="/portal/{token}/disconnect" onsubmit='return confirm({ask})'>
+<input type="hidden" name="id" value="{html.escape(c['id'])}"><button class="btn-line">Disconnect</button></form></li>""")
+        ws = html.escape(store.get_setting("workspace_name", "AgentBridge"))
+        listing = f'<ul class="app-list">{"".join(rows)}</ul>' if rows else \
+            '<p class="empty">No apps connected. When you connect an app, it shows up here.</p>'
+        self._page(200, "Your connected apps", f"""
+<p class="muted">Apps you connected through <b>{ws}</b> as <code>{html.escape(uid)}</code>. Disconnect any of them at any time.</p>
+{flash}{listing}
+<p class="muted small">Keep this link private: anyone who has it can see and disconnect these apps.</p>""", self.PORTAL_HEADERS)
 
     def _connected(self, tk, return_to):
         nxt = ""

@@ -5,7 +5,7 @@ import traceback
 import urllib.parse
 
 from toolkits import TOOLKITS, TOOLS, ToolError
-from toolkits.base import http
+from toolkits.base import http, reset_retries, retries_total
 
 FORMATS = ("raw", "openai", "anthropic", "mcp")
 
@@ -84,6 +84,7 @@ def execute(store, tool_slug, user_id, args, source="api"):
     started = time.time()
     tool = TOOLS.get(tool_slug)
     entry = {"tool": tool_slug, "user_id": user_id, "source": source}
+    reset_retries()
     try:
         if not tool:
             raise EngineError(f"Unknown tool: {tool_slug}", 404)
@@ -100,6 +101,8 @@ def execute(store, tool_slug, user_id, args, source="api"):
         result = {"successful": False, "data": None, "error": f"Internal tool error: {e}"}
     entry.update(successful=result["successful"], error=result["error"],
                  duration_ms=int((time.time() - started) * 1000), arguments=args)
+    if retries_total():  # the service was busy and AgentBridge tried again
+        entry["retries"] = retries_total()
     store.add_log(entry)
     return result
 

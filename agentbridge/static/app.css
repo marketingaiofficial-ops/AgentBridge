@@ -1175,3 +1175,14 @@ td.nowrap, .nowrap { white-space: nowrap; }
 @media (max-width: 900px) { .mail-grid { grid-template-columns: 1fr; } }
 .audit-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
 .audit-bar input[type=search] { flex: 1; min-width: 200px; }
+
+/* v8.3 guided tour: a spotlight on one part of the page and a short tip beside it */
+.tour { position: fixed; inset: 0; z-index: 1000; }
+.tour-hole { position: fixed; border-radius: 8px; box-shadow: 0 0 0 9999px rgba(8, 10, 20, .55); outline: 2px solid var(--accent); pointer-events: none; transition: left .2s, top .2s, width .2s, height .2s; }
+.tour-pop { position: fixed; width: min(300px, calc(100vw - 16px)); padding: 16px; background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 18px 40px -16px rgba(0, 0, 0, .45); }
+.tour-pop h3 { margin: 2px 0 6px; font-size: 15px; }
+.tour-pop p { margin: 0 0 14px; color: var(--ink-2); font-size: 13.5px; line-height: 1.5; }
+.tour-n { color: var(--muted); font-size: 12px; }
+.tour-row { display: flex; align-items: center; gap: 8px; }
+.tour-row .spacer { flex: 1; }
+@media (prefers-reduced-motion: reduce) { .tour-hole { transition: none; } }

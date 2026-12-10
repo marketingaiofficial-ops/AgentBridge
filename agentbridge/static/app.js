@@ -707,7 +707,7 @@ function logsTable(items, expandable = true) {
     ${items.map((l, i) => `<tr class="${expandable ? "expandable" : ""}" data-i="${i}"><td title="${new Date(l.ts * 1000).toLocaleString()}">${ago(l.ts)}</td>
       <td><div class="cell-app">${appLogo(tk((l.tool || "").split("_")[0].toLowerCase()))}<span class="mono">${esc(l.tool)}</span></div></td>
       <td class="mono">${esc(l.user_id)}</td><td><span class="pill plain">${esc(l.source)}</span></td>
-      <td>${l.successful ? '<span class="pill ok">Success</span>' : '<span class="pill bad">Error</span>'}</td><td class="right mono">${l.duration_ms} ms</td></tr>`).join("")}
+      <td>${l.successful ? '<span class="pill ok">Success</span>' : '<span class="pill bad">Error</span>'}${l.retries ? ` <span class="pill plain" title="The app was busy, so AgentBridge tried again automatically">Retried ${l.retries}×</span>` : ""}</td><td class="right mono">${l.duration_ms} ms</td></tr>`).join("")}
     </tbody></table></div>`;
 }
 async function renderLogs(el) {
@@ -727,7 +727,7 @@ async function renderLogs(el) {
       if (!tr) return;
       if (tr.nextElementSibling?.classList.contains("detail")) return tr.nextElementSibling.remove();
       const l = state.filteredLogs[+tr.dataset.i];
-      tr.insertAdjacentHTML("afterend", `<tr class="detail"><td colspan="6">${codeBlock(JSON.stringify({ arguments: l.arguments, error: l.error, id: l.id }, null, 2))}
+      tr.insertAdjacentHTML("afterend", `<tr class="detail"><td colspan="6">${codeBlock(JSON.stringify({ arguments: l.arguments, error: l.error, retries: l.retries || 0, id: l.id }, null, 2))}
         <div class="detail-actions"><button class="btn sm" data-rerun="${tr.dataset.i}">Run again in playground</button><button class="btn sm ghost" data-copy="${esc(JSON.stringify(l.arguments || {}))}">Copy arguments</button></div></td></tr>`);
     };
   }
@@ -1271,7 +1271,7 @@ async function renderUsers(el) {
       <td>${u.calls}</td>
       <td>${u.calls ? `<span class="pill ${u.errors / u.calls > 0.2 ? "bad" : "ok"}">${Math.round((u.errors / u.calls) * 100)}%</span>` : '<span class="muted">—</span>'}</td>
       <td>${u.last_active ? ago(u.last_active) : "—"}</td>
-      <td class="right"><button class="btn sm" data-actas="${esc(u.user_id)}">Act as</button>
+      <td class="right nowrap"><button class="btn sm" data-actas="${esc(u.user_id)}">Act as</button>${rankOf(state.user.role) >= 1 ? `<button class="btn sm" data-portal="${esc(u.user_id)}" title="A private page where this client sees their connected apps and can disconnect them">Portal link</button>` : ""}
         ${u.apps.length ? `<button class="btn sm danger" data-deluser="${esc(u.user_id)}">Remove data</button>` : ""}</td></tr>`).join("")}
     </tbody></table></div></div>` : emptyState("users", "No end users yet", "An end user appears here once they connect an app or a tool runs for them. Use your own email to try things out, or add a user id from your product.", '<button class="btn primary" data-new-user>Add end user</button>')}`;
   const filter = () => {
@@ -1281,6 +1281,12 @@ async function renderUsers(el) {
   };
   if ($("#userSearch")) { $("#userSearch").oninput = filter; filter(); }
   $("#newEndUser").onclick = newEndUser;
+}
+async function portalLink(uid) {
+  try {
+    const r = await api("portal_links", { method: "POST", body: { user_id: uid } });
+    await linkDialog("Client portal link", `Send this link to <b>${esc(uid)}</b>. It opens a page where they see the apps they connected and can disconnect any of them, without making an account. It works for 30 days. Making a new link turns this one off.`, r.url);
+  } catch (err) { fail(err); }
 }
 function setActingUser(uid) {
   $("#userId").value = uid;
@@ -1300,6 +1306,8 @@ $("#view-users").addEventListener("click", async (e) => {
   if (e.target.closest("[data-new-user]")) return newEndUser();
   const a = e.target.closest("[data-actas]");
   if (a) { setActingUser(a.dataset.actas); return renderUsers($("#view-users")); }
+  const p = e.target.closest("[data-portal]");
+  if (p) return portalLink(p.dataset.portal);
   const d = e.target.closest("[data-deluser]");
   if (!d) return;
   if (!(await confirmDialog(`Remove ${d.dataset.deluser}'s data?`, "This disconnects every app this user connected and deletes their stored tokens. Their past log entries stay. This can't be undone.", "Remove data"))) return;
@@ -1577,8 +1585,9 @@ const AUDIT_LABEL = {
   "settings.changed": "Settings changed", "email.settings_changed": "Email settings changed", "webhook.created": "Webhook added",
   "webhook.updated": "Webhook changed", "webhook.deleted": "Webhook deleted", "logs.cleared": "Logs cleared",
   "oauth_app.configured": "Sign-in app saved", "database.moved": "Data moved to Supabase",
+  "portal_link.created": "Portal link made", "portal_link.revoked": "Portal link turned off",
 };
-const AUDIT_GROUPS = [["", "All"], ["signin", "Sign-ins"], ["member", "Team"], ["invite", "Invites"], ["password", "Passwords"], ["api_key", "API keys"], ["app", "Connections"], ["settings", "Settings"]];
+const AUDIT_GROUPS = [["", "All"], ["signin", "Sign-ins"], ["member", "Team"], ["invite", "Invites"], ["password", "Passwords"], ["api_key", "API keys"], ["app", "Connections"], ["portal_link", "Client portal"], ["settings", "Settings"]];
 async function renderAudit(el) {
   const g = state.auditGroup || "", q = (state.auditQuery || "").toLowerCase();
   const { items } = await authApi("audit?limit=500" + (g ? "&action=" + g : ""));
@@ -1886,16 +1895,18 @@ function showShortcuts() {
       ${row("Collapse the sidebar", kb("["))}${row("Run tool (playground)", kb("Ctrl", "Enter"))}
       ${Object.entries(GOTO).map(([k, v]) => row("Go to " + TITLES[v], kb("G", k.toUpperCase()))).join("")}
     </div>
-    <div class="row"><a class="btn" href="#docs" id="helpDocs">API reference</a><button class="btn primary" value="cancel">Got it</button></div>`, null, true);
+    <div class="row"><button type="button" class="btn" id="helpTour">Take the tour</button><a class="btn" href="#docs" id="helpDocs">API reference</a><button class="btn primary" value="cancel">Got it</button></div>`, null, true);
   $("#helpDocs").onclick = () => $("#dlg").close();
+  $("#helpTour").onclick = () => { $("#dlg").close(); startTour(); };
 }
 $("#helpBtn").addEventListener("click", showShortcuts);
 $("#showShortcuts").addEventListener("click", (e) => { e.preventDefault(); showShortcuts(); });
+$("#startTour").addEventListener("click", (e) => { e.preventDefault(); startTour(); });
 
 // ================= First-run welcome =================
 function maybeWelcome() {
   const k = "ab_welcomed_" + state.user.id;
-  if (localStorage.getItem(k)) return;
+  if (localStorage.getItem(k)) return false;
   localStorage.setItem(k, "1");
   const choice = (go, ico, title, text, tool = "") => `<button class="choice" value="cancel" data-go="${go}" data-tool="${tool}"><span class="ico">${icon(ico)}</span><span><b>${title}</b><span>${text}</span></span></button>`;
   dialog(`<h3>Welcome to ${esc(state.workspaceName)}, ${esc(firstName())}</h3>
@@ -1910,6 +1921,89 @@ function maybeWelcome() {
     if (b.dataset.tool && allTools().some((x) => x.slug === b.dataset.tool)) { state.pgTool = b.dataset.tool; state.pgArgs = { city: "Ahmedabad" }; state.pgFocusRun = true; }
     location.hash = b.dataset.go;
   }));
+  return true;
+}
+
+// ================= Guided tour (first sign-in) =================
+const TOUR = [
+  ["#nav [data-view=overview]", "Home", "Your setup steps and a summary of what your agents did recently."],
+  ["#nav [data-view=apps]", "Apps", "Connect GitHub, Slack, Gmail and more, for yourself or for a client."],
+  ["#nav [data-view=agent]", "AI agent", "Chat with an AI agent that can use the apps you connected."],
+  ["#nav [data-view=users]", "End users", "Your clients. Give each one a portal link so they can see and disconnect their own apps."],
+  ["#nav [data-view=logs]", "Logs", "Every tool call and its result. Calls that needed an automatic retry are marked."],
+  ["#nav [data-view=keys]", "API keys", "Keys your product or agent uses to call AgentBridge."],
+  ["#paletteBtn", "Search", "Jump to any page, app or tool. Press Ctrl K from anywhere."],
+  ["#actAsBtn", "Acting as", "Tools run for this person. Switch to a client to test what they would get."],
+  ["#helpBtn", "Help", "Keyboard shortcuts, and this tour again whenever you want it."],
+];
+let tour = null;
+const shown = (el) => { if (!el) return false; const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.right > 0 && r.left < innerWidth; };
+function maybeTour() {
+  if (state.user && !localStorage.getItem("ab_tour_" + state.user.id) && !$("#app").hidden) setTimeout(startTour, 400);
+}
+function startTour() {
+  endTour();
+  const steps = TOUR.filter(([sel]) => shown($(sel)));
+  if (!shown($("#nav [data-view=overview]")) && shown($("#menuBtn")))   // narrow screen: the sidebar is folded into the menu
+    steps.unshift(["#menuBtn", "Menu", "Home, Apps, AI agent, End users, Logs, API keys and Settings are all in here. End users is where you make portal links for your clients."]);
+  if (!steps.length) return;
+  const box = document.createElement("div");
+  box.className = "tour";
+  box.innerHTML = `<div class="tour-hole"></div><div class="tour-pop" role="dialog" aria-labelledby="tourT" aria-describedby="tourD">
+    <div class="tour-n" id="tourN"></div><h3 id="tourT"></h3><p id="tourD"></p>
+    <div class="tour-row"><button type="button" class="btn ghost sm" data-tour="skip">Skip tour</button><span class="spacer"></span>
+      <button type="button" class="btn sm" data-tour="back">Back</button><button type="button" class="btn primary sm" data-tour="next">Next</button></div></div>`;
+  document.body.appendChild(box);
+  tour = { box, steps, i: 0, place: () => placeTour(), keys: (e) => {
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); endTour(true); }
+    else if (e.key === "ArrowRight") { e.preventDefault(); e.stopPropagation(); tourGo(1); }
+    else if (e.key === "ArrowLeft") { e.preventDefault(); e.stopPropagation(); tourGo(-1); }
+    else if (!e.target.closest?.(".tour-pop")) e.stopPropagation();   // no page shortcuts while the tour is open
+  } };
+  box.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-tour]");
+    if (!b) return;
+    if (b.dataset.tour === "skip") endTour(true); else tourGo(b.dataset.tour === "next" ? 1 : -1);
+  });
+  addEventListener("resize", tour.place);
+  document.addEventListener("keydown", tour.keys, true);
+  tourGo(0);
+}
+function tourGo(d) {
+  const t = tour;
+  t.i += d;
+  if (t.i >= t.steps.length) { endTour(true); return toast("That's the tour. Open it again any time from the ? button."); }
+  t.i = Math.max(0, t.i);
+  const [sel, title, text] = t.steps[t.i];
+  $(sel)?.scrollIntoView({ block: "nearest" });
+  $("#tourN").textContent = `${t.i + 1} of ${t.steps.length}`;
+  $("#tourT").textContent = title;
+  $("#tourD").textContent = text;
+  $('[data-tour="back"]', t.box).hidden = t.i === 0;
+  $('[data-tour="next"]', t.box).textContent = t.i === t.steps.length - 1 ? "Finish" : "Next";
+  placeTour();
+  $('[data-tour="next"]', t.box).focus();
+}
+function placeTour() {
+  if (!tour) return;
+  const el = $(tour.steps[tour.i][0]), hole = $(".tour-hole", tour.box), pop = $(".tour-pop", tour.box);
+  if (!shown(el)) return tourGo(1);
+  const r = el.getBoundingClientRect(), pad = 4, gap = 12;
+  Object.assign(hole.style, { left: r.left - pad + "px", top: r.top - pad + "px", width: r.width + pad * 2 + "px", height: r.height + pad * 2 + "px" });
+  const w = pop.offsetWidth, h = pop.offsetHeight;
+  let x, y;
+  if (r.right + gap + w <= innerWidth - 8) { x = r.right + gap; y = r.top + r.height / 2 - h / 2; }   // beside (sidebar items)
+  else { x = r.left + r.width / 2 - w / 2; y = r.bottom + gap + h <= innerHeight - 8 ? r.bottom + gap : r.top - gap - h; }   // below or above (top bar)
+  pop.style.left = Math.min(Math.max(8, x), innerWidth - w - 8) + "px";
+  pop.style.top = Math.min(Math.max(8, y), innerHeight - h - 8) + "px";
+}
+function endTour(done) {
+  if (!tour) return;
+  removeEventListener("resize", tour.place);
+  document.removeEventListener("keydown", tour.keys, true);
+  tour.box.remove();
+  tour = null;
+  if (done && state.user) localStorage.setItem("ab_tour_" + state.user.id, "1");
 }
 
 // ================= Appearance =================
@@ -2076,7 +2170,8 @@ async function enterApp() {
   await loadToolkits();
   await show(location.hash.slice(1) || "overview");
   refreshNotifs();
-  maybeWelcome();
+  if (maybeWelcome()) $("#dlg").addEventListener("close", maybeTour, { once: true });   // the tour follows the welcome
+  else maybeTour();
 }
 $("#userId").addEventListener("change", () => {
   if (!$("#userId").value.trim()) $("#userId").value = state.user.email;

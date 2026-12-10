@@ -40,10 +40,10 @@ ROLES = ("owner", "admin", "developer", "viewer")
 RANK = {"viewer": 0, "developer": 1, "admin": 2, "owner": 3}
 MAX_CHAT_BYTES = 400_000  # size of one saved chat
 SECTIONS = ("api_keys", "connections", "auth_configs", "oauth_states", "settings", "members", "sessions", "chats",
-            "audit", "invites", "resets")
+            "audit", "invites", "resets", "portals")
 DEFAULTS = {"api_keys": list, "connections": list, "auth_configs": dict, "oauth_states": dict,
             "settings": dict, "members": list, "sessions": dict, "chats": list,
-            "audit": list, "invites": list, "resets": dict}
+            "audit": list, "invites": list, "resets": dict, "portals": dict}
 PREFIX = "agentbridge:"
 ROW_TABLES = ("members", "sessions", "api_keys", "connections")  # Supabase: one row per record
 
@@ -454,6 +454,33 @@ class Store:
             for s in ("members", "resets", "sessions"):
                 self._save(s)
             return self._public_member(m)
+
+    # ---------- client portal links ----------
+    def create_portal(self, user_id, days=30, created_by=""):
+        """A private link where one end user (a client) sees their connected apps and can disconnect them.
+        One link per client: a new link replaces the old one. Only the token's hash is kept.
+        Returns (token, expires_at)."""
+        token = "ptl_" + secrets.token_urlsafe(32)
+        with self._lock:
+            now = _now()
+            self.db["portals"] = {k: v for k, v in self.db["portals"].items() if v["exp"] > now and v["user_id"] != user_id}
+            self.db["portals"][_sha(token)] = {"user_id": user_id, "exp": now + days * 86400, "created_at": now,
+                                               "created_by": created_by}
+            self._save("portals")
+        return token, now + days * 86400
+
+    def portal_user(self, token):
+        p = self.db["portals"].get(_sha(str(token or "")))
+        return p["user_id"] if p and p["exp"] >= _now() else None
+
+    def revoke_portals(self, user_id):
+        with self._lock:
+            before = len(self.db["portals"])
+            self.db["portals"] = {k: v for k, v in self.db["portals"].items() if v["user_id"] != user_id}
+            gone = before - len(self.db["portals"])
+            if gone:
+                self._save("portals")
+        return gone
 
     # ---------- two-step sign-in (authenticator app codes) ----------
     def _member_rec(self, member_id):

@@ -1200,8 +1200,6 @@ td.nowrap, .nowrap { white-space: nowrap; }
 :root:not([data-theme="dark"]) .side-dock[data-dock-field="off"] { background: var(--side-bg); color: var(--ink); box-shadow: inset -1px 0 0 var(--line); }
 :root:not([data-theme="dark"]) .side-dock .atd-glass__field { display: none; }   /* the animated dark background */
 :root:not([data-theme="dark"]) .side-dock .atd-glass__brand { color: var(--ink); }
-:root:not([data-theme="dark"]) .side-dock .atd-glass__mark rect { fill: var(--ink); }
-:root:not([data-theme="dark"]) .side-dock .atd-glass__mark path { stroke: var(--panel); }
 :root:not([data-theme="dark"]) .side-dock .atd-glass__hairline { background: var(--line-2); }
 :root:not([data-theme="dark"]) .side-dock .atd-glass__item { color: var(--ink-2); }
 :root:not([data-theme="dark"]) .side-dock .atd-glass__item[data-dock-near="true"],
@@ -1220,3 +1218,13 @@ td.nowrap, .nowrap { white-space: nowrap; }
 :root:not([data-theme="dark"]) .side-dock .me-card .me-text small { color: var(--muted); }
 :root:not([data-theme="dark"]) .side-dock .me-card .chev { color: var(--faint); }
 :root:not([data-theme="dark"]) .app.collapsed .side-dock .nav-sep { background: var(--line); }
+
+/* ============ the sidebar's logo and name stand out (v8.5) ============
+   The logo takes the brand colour and is a little larger; the name is larger and bold. Both themes. */
+.animated-top-dock-component.atd-glass.side-dock { --atd-mark: 32px; --atd-brand: 18px; }
+.side-dock .atd-glass__brand { gap: 11px; }
+.side-dock .atd-glass__mark { border-radius: 8px; box-shadow: 0 6px 16px -8px color-mix(in srgb, var(--accent) 80%, transparent); }
+.side-dock .atd-glass__mark rect { fill: var(--accent); }
+.side-dock .atd-glass__mark path { stroke: var(--on-accent); stroke-width: 2.1; }
+.side-dock .atd-glass__word { font-weight: 750; letter-spacing: -.02em; }
+:root:not([data-theme="dark"]) .side-dock .atd-glass__word { color: var(--ink); }
